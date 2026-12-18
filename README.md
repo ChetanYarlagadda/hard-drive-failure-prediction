@@ -1,6 +1,27 @@
-# Predicting Hard-Drive Failures from SMART Telemetry with PySpark
+<!-- header:start -->
+<div align="center">
+
+<img src=".github/assets/banner.png" alt="Flagging hard drives before they fail PySpark pipeline over 50.9 million Backblaze drive-days that predicts failures 30 days ahead." width="100%">
+
+<br>
 
 [![CI](https://github.com/ChetanYarlagadda/hard-drive-failure-prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/ChetanYarlagadda/hard-drive-failure-prediction/actions/workflows/ci.yml)
+![ETL: PySpark](https://img.shields.io/badge/ETL-PySpark-1b1b1f?style=flat-square)
+![models: LightGBM + XGBoost](https://img.shields.io/badge/models-LightGBM_%2B_XGBoost-1b1b1f?style=flat-square)
+![data: Backblaze Drive Stats](https://img.shields.io/badge/data-Backblaze_Drive_Stats-1b1b1f?style=flat-square)
+![tracking: MLflow](https://img.shields.io/badge/tracking-MLflow-1b1b1f?style=flat-square)
+[![license: MIT](https://img.shields.io/badge/license-MIT-1b1b1f?style=flat-square)](LICENSE)
+
+**[Key findings](#key-findings)** · **[Results](#results)** · **[Method](#method)** · **[Reproduce](#reproduce)**
+
+</div>
+<!-- header:end -->
+
+## What this is
+
+Data centres log health readings from every hard drive every day. This project uses five months of public Backblaze logs, about 330,000 drives, to predict which drives will fail within 30 days and work out when swapping a drive early is worth the cost.
+
+The models are tested on drives they never saw, in a later month. A careless random split makes the same model look **four to nine times better** than it is, and **a plain logistic regression was not beaten by the boosted models** on the test month.
 
 **Can daily SMART telemetry flag a hard drive before it fails, well enough to justify swapping it early?** This
 project builds a PySpark pipeline over Backblaze Drive Stats (151 daily snapshots of about 330,000 drives,
@@ -304,3 +325,9 @@ and model outputs.
 - Methods: Kaplan and Meier (1958); Garwood (1936), exact Poisson intervals; Akiba et al. (2019), Optuna; Ke et al.
   (2017), LightGBM; Chen and Guestrin (2016), XGBoost; Prokhorenkova et al. (2018), CatBoost; Lundberg et al. (2020),
   TreeSHAP; Holm (1979).
+
+---
+
+<div align="center">
+<sub>Built by <a href="https://chetansaiyarlagadda.com">Chetan Sai Yarlagadda</a> · <a href="https://github.com/ChetanYarlagadda">more projects</a></sub>
+</div>
