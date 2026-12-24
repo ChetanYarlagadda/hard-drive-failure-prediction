@@ -1,12 +1,16 @@
 """Range-request zip reading and daily CSV parsing, against a zip archive built in memory."""
 
 import io
+import json
 import zipfile
 from datetime import date
 
 import pytest
 
-from drivefail.download import BRONZE_COLUMNS, list_members, parse_daily_csv, quarter_of, read_member
+from drivefail import download
+from drivefail.download import (
+    BRONZE_COLUMNS, bronze_dir, download_days, list_members, parse_daily_csv, quarter_of, read_member,
+)
 
 CSV = (b"date,serial_number,model,capacity_bytes,failure,datacenter,smart_5_raw,smart_9_raw,smart_187_raw\n"
        b"2025-10-01,S1,ST16000NM001G,16000900661248,0,phx1,0,1000,\n"
@@ -62,3 +66,35 @@ def test_parse_keeps_schema_and_adds_missing_columns() -> None:
 def test_quarter_of() -> None:
     assert quarter_of(date(2025, 12, 31)) == "Q4_2025"
     assert quarter_of(date(2026, 1, 1)) == "Q1_2026"
+
+
+def test_interrupted_download_resumes_with_a_complete_manifest(tmp_path, monkeypatch) -> None:
+    blob = _archive()
+    monkeypatch.setattr(download, "remote_size", lambda url: len(blob))
+    d1, d2 = date(2025, 10, 1), date(2025, 10, 2)
+    second = list_members("mem://zip", _fetcher(blob, []), len(blob))["data_Q4_2025/2025-10-02.csv"]
+
+    def failing(url: str, first: int, last: int) -> bytes:
+        if first == second.header_offset:
+            raise IOError("connection lost")
+        return blob[first:last + 1]
+
+    def run(fetch) -> dict:
+        return download_days([d1, d2], tmp_path, workers=1, fetch=fetch, log=lambda _: None)
+
+    with pytest.raises(IOError, match="connection lost"):
+        run(failing)
+    path = bronze_dir(tmp_path) / "manifest.json"
+    assert set(json.loads(path.read_text())) == {"2025-10-01"}  # the finished day is on record
+
+    calls: list = []
+    manifest = run(_fetcher(blob, calls))
+    assert set(manifest) == set(json.loads(path.read_text())) == {"2025-10-01", "2025-10-02"}
+    assert (0, 29) not in calls  # the first day (local header at byte 0) is not downloaded again
+
+    path.write_text(json.dumps({"2025-10-02": manifest["2025-10-02"]}))  # a file nobody recorded as verified
+    assert run(_fetcher(blob, calls))["2025-10-01"]["crc32"] == manifest["2025-10-01"]["crc32"]
+    assert (0, 29) in calls
+
+    calls.clear()
+    assert set(run(_fetcher(blob, calls))) == {"2025-10-01", "2025-10-02"} and not calls  # all cached: no requests

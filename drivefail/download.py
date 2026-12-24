@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import struct
+import threading
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -166,19 +167,33 @@ def bronze_dir(raw_root: Path) -> Path:
 
 def download_days(days: list[date], raw_root: Path, workers: int = 4, fetch: Fetcher | None = None,
                   log: Callable[[str], None] = print) -> dict:
-    """Download, verify and convert every day in ``days`` that is not cached yet; returns a manifest."""
+    """Download, verify and convert every day in ``days`` that is not cached yet; returns a manifest.
+
+    The manifest entry is the record that a day passed its CRC check, so it is saved as soon as the day is done, and
+    a Parquet file without an entry is downloaded again. An interrupted run can then be resumed without losing track
+    of which days were verified.
+    """
     out = bronze_dir(raw_root)
     out.mkdir(parents=True, exist_ok=True)
     manifest_path = out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     fetch = fetch or http_fetcher()
-    todo = [d for d in days if not (out / f"{d.isoformat()}.parquet").exists()]
+    todo = [d for d in days if d.isoformat() not in manifest or not (out / f"{d.isoformat()}.parquet").exists()]
     directories: dict[str, tuple[str, dict[str, ZipMember]]] = {}
     for q in sorted({quarter_of(d) for d in todo}):
         url = zip_url(q)
         directories[q] = (url, list_members(url, fetch, remote_size(url)))
     pa.set_cpu_count(2)
     pa.set_io_thread_count(2)
+    lock = threading.Lock()
+
+    def record(key: str, info: dict) -> None:
+        """Add one finished day to the manifest on disk (replaced atomically, one thread at a time)."""
+        with lock:
+            manifest[key] = info
+            tmp = manifest_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(dict(sorted(manifest.items())), indent=1))
+            tmp.replace(manifest_path)
 
     def one(d: date) -> tuple[str, dict]:
         q = quarter_of(d)
@@ -194,17 +209,16 @@ def download_days(days: list[date], raw_root: Path, workers: int = 4, fetch: Fet
         tmp = out / f"{d.isoformat()}.parquet.tmp"
         pq.write_table(table, tmp, compression="zstd")
         tmp.replace(out / f"{d.isoformat()}.parquet")
-        return d.isoformat(), {"archive": f"data_{q}.zip", "member": name, **{k: v for k, v in asdict(m).items()
-                               if k in ("crc32", "compressed_size", "size")}, "rows": table.num_rows,
-                               "download_s": round(t1 - t0, 2), "parse_s": round(time.perf_counter() - t1, 2)}
+        info = {"archive": f"data_{q}.zip", "member": name,
+                **{k: v for k, v in asdict(m).items() if k in ("crc32", "compressed_size", "size")},
+                "rows": table.num_rows, "download_s": round(t1 - t0, 2), "parse_s": round(time.perf_counter() - t1, 2)}
+        record(d.isoformat(), info)
+        return d.isoformat(), info
 
     done = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for key, info in pool.map(one, todo):
-            manifest[key] = info
             done += 1
             if done % 10 == 0 or done == len(todo):
                 log(f"bronze: {done}/{len(todo)} days ({key}, {info['rows']:,} rows)")
-                manifest_path.write_text(json.dumps(dict(sorted(manifest.items())), indent=1))
-    manifest_path.write_text(json.dumps(dict(sorted(manifest.items())), indent=1))
-    return {d.isoformat(): manifest[d.isoformat()] for d in days if d.isoformat() in manifest}
+    return {d.isoformat(): manifest[d.isoformat()] for d in days}

@@ -285,7 +285,7 @@ pip install -r requirements.txt
 python scripts/run_pipeline.py            # full run: downloads 2.0 GB once (about 5 minutes), then about 5.5 minutes on 2 CPU threads
 python scripts/run_pipeline.py --quick    # smoke test on 20 days with tiny budgets; outputs go to data/cache/smoke/
 python scripts/make_figures.py            # redraw figures from reports/results/
-pytest                                    # 22 tests, including the Spark ETL on a synthetic fleet
+pytest                                    # 23 tests, including the Spark ETL on a synthetic fleet
 ```
 
 The daily Parquet files, the Spark outputs and the model results are cached under keys that include every setting
